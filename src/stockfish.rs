@@ -1,6 +1,6 @@
 use std::{io, mem, num::NonZeroU8, path::PathBuf, process::Stdio, str::FromStr, time::Duration};
 
-use shakmaty::uci::UciMove;
+use shakmaty::{uci::UciMove, variant::Variant};
 use tokio::{
     io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, BufWriter, Lines},
     process::{ChildStdin, ChildStdout, Command},
@@ -10,7 +10,7 @@ use tokio::{
 use crate::{
     api::{Score, Work},
     assets::{EngineFlavor, EvalFlavor},
-    ipc::{Chunk, ChunkFailed, Matrix, Position, PositionResponse},
+    ipc::{Chunk, ChunkFailed, Matrix, Position, PositionResponse, truncate_pv_at_game_end},
     logger::{Logger, ProgressAt},
     util::NevermindExt as _,
 };
@@ -287,8 +287,14 @@ impl StockfishActor {
         let mut responses = Vec::with_capacity(chunk.positions.len());
         for position in chunk.positions {
             responses.push(
-                self.go(stdout, stdin, chunk.flavor.eval_flavor(), position)
-                    .await?,
+                self.go(
+                    stdout,
+                    stdin,
+                    chunk.flavor.eval_flavor(),
+                    chunk.variant,
+                    position,
+                )
+                .await?,
             );
         }
         Ok(responses)
@@ -299,6 +305,7 @@ impl StockfishActor {
         stdout: &mut Stdout,
         stdin: &mut Stdin,
         eval_flavor: EvalFlavor,
+        variant: Variant,
         position: Position,
     ) -> io::Result<PositionResponse> {
         // The game is over. Engines would only report a depth 0 score, where
@@ -384,6 +391,7 @@ impl StockfishActor {
         stdin.flush().await?;
 
         // Process response.
+        let board = position.board(variant);
         let mut scores = Matrix::new();
         let mut pvs = Matrix::new();
         let mut latest_depth = 0;
@@ -454,10 +462,13 @@ impl StockfishActor {
                         }
                         scores.set(multipv, depth, score);
                     }
-                    if let Some(pv) = pv
+                    if let Some(mut pv) = pv
                         && let Some(depth) = depth
                         && ((!lowerbound && !upperbound) || multipv.get() > 1)
                     {
+                        if let Some(board) = &board {
+                            truncate_pv_at_game_end(board.clone(), &mut pv);
+                        }
                         pvs.set(multipv, depth, pv);
                     }
                 }
