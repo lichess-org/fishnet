@@ -17,6 +17,7 @@ workflows:
         - 'dtolnay/rust-toolchain@stable'
         - 'msys2/setup-msys2@v2.35.0'
         - 'reproducible-containers/buildkit-cache-dance@v3.4.0'
+        - 'rust-lang/crates-io-auth-action@v1.0.6'
         - 'signpath/github-action-submit-signing-request@v2'
         - 'softprops/action-gh-release@v3.1.1'
         - 'taiki-e/install-action@v2.91.8'
@@ -86,6 +87,11 @@ dependencies:
         commit: 'sha1-5422eac04292c961a382e0f584ea0f03ad9da723'
         owner_id: 115445358
         repo_id: 691172646
+    'rust-lang/crates-io-auth-action@v1.0.6':
+        ref: 'v1.0.6'
+        commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'
+        owner_id: 5430905
+        repo_id: 1008931044
     'signpath/github-action-submit-signing-request@v2':
         ref: 'v2'
         commit: 'sha1-c92b958760219087e01f8d67a1669ed57afe2627'
