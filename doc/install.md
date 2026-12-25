@@ -9,6 +9,10 @@ See [README.md](/README.md).
 Requires [a recent Rust toolchain](https://rustup.rs/), a C++ compiler
 (`clang` recommended), `strip`, and `make`.
 
+On FreeBSD, additionally requires `cmake` and
+[`bindgen-cli`](https://crates.io/crates/bindgen-cli) (with `libclang`) to build
+the TLS backend.
+
 `sccache` recommended for repeated builds.
 
 ```sh

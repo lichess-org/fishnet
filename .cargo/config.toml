@@ -1,0 +1,2 @@
+[env]
+AWS_LC_SYS_USE_SYSTEM = "0" # To avoid dynamic linking when building a standalone binary
