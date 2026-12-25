@@ -12,49 +12,49 @@ on:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    name: linux-${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: aarch64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: docker/setup-qemu-action@v4.4.0
-        with:
-          platforms: arm64
       - uses: docker/setup-buildx-action@v4.4.1
         id: setup-buildx
-        with:
-          platforms: linux/amd64,linux/arm64
       - uses: actions/cache@v6.1.0
         id: cache
         with:
           path: ${{ runner.temp }}/cache-mount
-          key: cache-mount-${{ github.run_id }}
+          key: cache-mount-${{ matrix.arch }}-${{ github.run_id }}
           restore-keys: |
-            cache-mount
+            cache-mount-${{ matrix.arch }}
       - uses: reproducible-containers/buildkit-cache-dance@v3.4.0
         with:
           builder: ${{ steps.setup-buildx.outputs.name }}
           cache-dir: ${{ runner.temp }}/cache-mount
       - uses: docker/build-push-action@v7.4.0
-        id: docker_build_amd64
+        id: docker_build
         with:
           context: .
-          platforms: amd64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
+          platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=linux-${{ matrix.arch }}
+          cache-to: type=gha,scope=linux-${{ matrix.arch }},mode=max,ignore-error=true
           load: true
-      - uses: docker/build-push-action@v7.4.0
-        id: docker_build_arm64
+      - run: docker cp "$(docker create ${{ steps.docker_build.outputs.imageid }}):/fishnet" fishnet-${{ matrix.arch }}-unknown-linux-musl
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          context: .
-          platforms: arm64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
-          load: true
+          name: fishnet-${{ matrix.arch }}-unknown-linux-musl
+          path: fishnet-${{ matrix.arch }}-unknown-linux-musl
       - uses: docker/login-action@v4.8.0
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
@@ -64,38 +64,73 @@ jobs:
         id: meta
         with:
           images: ${{ vars.DOCKERHUB_USERNAME }}/fishnet
+          labels: |
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+        if: github.event_name == 'push'
+      # Push untagged. The docker job creates the tagged multi-arch image.
+      - uses: docker/build-push-action@v7.4.0
+        id: docker_push
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          tags: ${{ vars.DOCKERHUB_USERNAME }}/fishnet
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+        if: github.event_name == 'push'
+      - run: echo "${{ steps.docker_push.outputs.digest }}" > docker-digest-${{ matrix.arch }}
+        if: github.event_name == 'push'
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: docker-digest-${{ matrix.arch }}
+          path: docker-digest-${{ matrix.arch }}
+          retention-days: 1
+        if: github.event_name == 'push'
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    needs: linux
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: docker-digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/metadata-action@v6.2.0
+        id: meta
+        with:
+          images: ${{ vars.DOCKERHUB_USERNAME }}/fishnet
           tags: |
             type=ref,event=branch
             type=semver,pattern={{major}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{version}}
-          labels: |
-            org.opencontainers.image.licenses=GPL-3.0-or-later
-        if: github.event_name == 'push'
-      - uses: docker/build-push-action@v7.4.0
+      - run: |
+          args=()
+          while read -r tag; do args+=(--tag "$tag"); done <<< "$TAGS"
+          for arch in x86_64 aarch64; do
+            digest="$(cat "digests/docker-digest-$arch")"
+            args+=("$IMAGE@$digest")
+          done
+          docker buildx imagetools create --metadata-file metadata.json "${args[@]}"
+          digest="$(jq -er '."containerimage.descriptor".digest' metadata.json)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
         id: docker_push
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/fishnet
+          TAGS: ${{ steps.meta.outputs.tags }}
       - uses: actions/attest@v4.2.2
         with:
           subject-name: docker.io/${{ vars.DOCKERHUB_USERNAME }}/fishnet
           subject-digest: ${{ steps.docker_push.outputs.digest }}
         if: startsWith(github.ref, 'refs/tags/v')
-      - run: docker cp "$(docker create ${{ steps.docker_build_amd64.outputs.imageid }}):/fishnet" fishnet-x86_64-unknown-linux-musl
-      - run: docker cp "$(docker create ${{ steps.docker_build_arm64.outputs.imageid }}):/fishnet" fishnet-aarch64-unknown-linux-musl
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: fishnet-x86_64-unknown-linux-musl
-          path: fishnet-x86_64-unknown-linux-musl
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: fishnet-aarch64-unknown-linux-musl
-          path: fishnet-aarch64-unknown-linux-musl
   windows-x86-64:
     runs-on: windows-2022
     permissions:
@@ -240,6 +275,7 @@ jobs:
       name: release-signing
     needs:
       - linux
+      - docker
       - windows-x86-64_signed
       - macos-x86-64
       - macos-aarch64
