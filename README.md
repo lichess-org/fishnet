@@ -116,9 +116,15 @@ You do not need to request a key (nor our permission) to run private instances.
 
 To the best of our knowledge. All engine input is carefully validated.
 
-Note that you implicitly trust the authors and the GitHub and Amazon S3
-infrastructure when running with `--auto-update`. You can mitigate this by
-running fishnet as an unprivileged user.
+Note that you implicitly trust the authors and the GitHub infrastructure when
+running with `--auto-update`. You can mitigate this by running fishnet as an
+unprivileged user. Automatic updates are only installed if they have been signed
+with one of the [release keys](/keys). These can also be manually verified:
+
+```sh
+minisign -Vm fishnet-x86_64-unknown-linux-musl -p keys/release.pub
+gh attestation verify fishnet-x86_64-unknown-linux-musl --repo lichess-org/fishnet
+```
 
 [`cargo-crev`](https://github.com/crev-dev/cargo-crev) is used to review the
 trustworthiness of dependencies.

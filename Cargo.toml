@@ -49,6 +49,7 @@ quick-xml = { version = "0.43", features = ["serialize"] }
 semver = "1"
 futures-util = "0.3"
 self-replace = "1"
+minisign-verify = "0.3"
 mzstd = { version = "0.2", default-features = false, features = ["std", "decompression"] }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]

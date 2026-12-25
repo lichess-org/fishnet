@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -80,6 +81,11 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
         if: github.event_name == 'push'
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-name: docker.io/${{ vars.DOCKERHUB_USERNAME }}/fishnet
+          subject-digest: ${{ steps.docker_push.outputs.digest }}
+        if: startsWith(github.ref, 'refs/tags/v')
       - run: docker cp "$(docker create ${{ steps.docker_build_amd64.outputs.imageid }}):/fishnet" fishnet-x86_64-unknown-linux-musl
       - run: docker cp "$(docker create ${{ steps.docker_build_arm64.outputs.imageid }}):/fishnet" fishnet-aarch64-unknown-linux-musl
       - uses: actions/upload-artifact@v7.0.2
@@ -224,10 +230,14 @@ jobs:
         with:
           name: fishnet-x86_64-pc-windows-gnu
           path: signed
-  github_release:
+  # Has access to the signing key, so do not build anything here.
+  sign:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      id-token: write
+      attestations: write
+    environment:
+      name: release-signing
     needs:
       - linux
       - windows-x86-64_signed
@@ -235,12 +245,69 @@ jobs:
       - macos-aarch64
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
-      - run: echo ::set-output name=VERSION::${GITHUB_REF/refs\/tags\//}
-        id: get_version
       - uses: actions/download-artifact@v8.0.2
         with:
+          pattern: fishnet-*
+          path: binaries
           merge-multiple: true
-      - run: sha256sum fishnet-*
+      - run: rm binaries/fishnet-x86_64-pc-windows-gnu-unsigned.exe
+      # Keys in keys/ require minisign 2, which is not yet packaged for the runner.
+      - run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/minisign.tar.gz" https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz
+          echo "a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d  $RUNNER_TEMP/minisign.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/minisign.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/minisign-linux/x86_64" >> "$GITHUB_PATH"
+      - run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/minisign.key"' EXIT
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/minisign.key"
+          mkdir signatures
+          for path in binaries/*; do
+            file="$(basename "$path")"
+            minisign -S -s "$RUNNER_TEMP/minisign.key" -t "fishnet $GITHUB_REF_NAME $file" -x "signatures/$file.minisig2" -m "$path" < /dev/null
+          done
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: binaries/*
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release
+          path: |
+            binaries
+            signatures
+          if-no-files-found: error
+  github_release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    needs: sign
+    steps:
+      - run: echo ::set-output name=VERSION::${GITHUB_REF/refs\/tags\//}
+        id: get_version
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: keys
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release
+          path: release
+      - run: sha256sum release/*/*
+      # Keys in keys/ require minisign 2, which is not yet packaged for the runner.
+      - run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/minisign.tar.gz" https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz
+          echo "a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d  $RUNNER_TEMP/minisign.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/minisign.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/minisign-linux/x86_64" >> "$GITHUB_PATH"
+      # Ensure clients will accept the signatures, before publishing anything.
+      - run: |
+          if grep -r PLACEHOLDER keys; then exit 1; fi
+          for path in release/binaries/*; do
+            file="$(basename "$path")"
+            comment="$(minisign -V -Q -p keys/release.pub -x "release/signatures/$file.minisig2" -m "$path")"
+            test "$comment" = "fishnet $GITHUB_REF_NAME $file"
+          done
       - uses: softprops/action-gh-release@v3.1.1
         with:
           name: fishnet ${{ steps.get_version.outputs.VERSION }}
@@ -254,7 +321,9 @@ jobs:
             * [fishnet-aarch64-apple-darwin](https://fishnet-releases.s3.dualstack.eu-west-3.amazonaws.com/${{ steps.get_version.outputs.VERSION }}/fishnet-aarch64-apple-darwin)
           generate_release_notes: true
           draft: true
-          files: fishnet-*
+          files: |
+            release/binaries/*
+            release/signatures/*
           fail_on_unmatched_files: true
   s3_release:
     runs-on: ubuntu-latest
@@ -268,14 +337,19 @@ jobs:
         id: get_version
       - uses: actions/download-artifact@v8.0.2
         with:
-          merge-multiple: true
-      - run: sha256sum fishnet-*
+          name: release
+          path: release
+      - run: sha256sum release/*/*
       - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-access-key-id: ${{ secrets.AWS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: eu-west-3
-      - run: aws s3 cp . "s3://fishnet-releases/${{ steps.get_version.outputs.VERSION }}/" --recursive --exclude '*' --include 'fishnet-*'
+      # Clients up to v2.15.1 would mistake signatures next to the binaries for
+      # binaries, so use a separate prefix. Upload signatures first, so that they
+      # are available as soon as clients discover the release.
+      - run: aws s3 cp release/signatures "s3://fishnet-releases/signatures/${{ steps.get_version.outputs.VERSION }}/" --recursive --exclude '*' --include 'fishnet-*.minisig2'
+      - run: aws s3 cp release/binaries "s3://fishnet-releases/${{ steps.get_version.outputs.VERSION }}/" --recursive --exclude '*' --include 'fishnet-*' --exclude '*.minisig2'
   crates_io_release:
     runs-on: ubuntu-latest
     permissions:
