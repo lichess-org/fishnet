@@ -17,28 +17,28 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-qemu-action@v4.4.0
         with:
           platforms: arm64
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@v4.4.1
         id: setup-buildx
         with:
           platforms: linux/amd64,linux/arm64
-      - uses: actions/cache@v6
+      - uses: actions/cache@v6.1.0
         id: cache
         with:
           path: ${{ runner.temp }}/cache-mount
           key: cache-mount-${{ github.run_id }}
           restore-keys: |
             cache-mount
-      - uses: reproducible-containers/buildkit-cache-dance@2925f5cfd92896e0f5a155899ff2ed2922b575c6 # v3.4.0
+      - uses: reproducible-containers/buildkit-cache-dance@v3.4.0
         with:
           builder: ${{ steps.setup-buildx.outputs.name }}
           cache-dir: ${{ runner.temp }}/cache-mount
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@v7.4.0
         id: docker_build_amd64
         with:
           context: .
@@ -46,7 +46,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max,ignore-error=true
           load: true
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@v7.4.0
         id: docker_build_arm64
         with:
           context: .
@@ -54,12 +54,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max,ignore-error=true
           load: true
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@v4.8.0
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
         if: github.event_name == 'push'
-      - uses: docker/metadata-action@v6
+      - uses: docker/metadata-action@v6.2.0
         id: meta
         with:
           images: ${{ vars.DOCKERHUB_USERNAME }}/fishnet
@@ -71,7 +71,7 @@ jobs:
           labels: |
             org.opencontainers.image.licenses=GPL-3.0-or-later
         if: github.event_name == 'push'
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@v7.4.0
         id: docker_push
         with:
           context: .
@@ -82,11 +82,11 @@ jobs:
         if: github.event_name == 'push'
       - run: docker cp "$(docker create ${{ steps.docker_build_amd64.outputs.imageid }}):/fishnet" fishnet-x86_64-unknown-linux-musl
       - run: docker cp "$(docker create ${{ steps.docker_build_arm64.outputs.imageid }}):/fishnet" fishnet-aarch64-unknown-linux-musl
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: fishnet-x86_64-unknown-linux-musl
           path: fishnet-x86_64-unknown-linux-musl
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: fishnet-aarch64-unknown-linux-musl
           path: fishnet-aarch64-unknown-linux-musl
@@ -102,15 +102,15 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@v2.35.0
         with:
           msystem: ucrt64
           update: true
           install: git mingw-w64-ucrt-x86_64-sccache mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-make tar
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - uses: actions/cache@v6
+      - uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/sccache
           key: sccache-windows-x86-64-${{ github.run_id }}
@@ -118,7 +118,7 @@ jobs:
             sccache-windows-x86-64
       - run: SCCACHE_CACHE_SIZE=250M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
       - run: sccache --show-stats
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           repository: lichess-org/intel-sde
           ssh-key: ${{ secrets.ID_RSA_INTEL_SDE }}
@@ -130,7 +130,7 @@ jobs:
         if: steps.sde.outcome == 'success'
       - run: cargo build --release --target x86_64-pc-windows-gnu -vv
       - run: mv target/x86_64-pc-windows-gnu/release/fishnet.exe fishnet-x86_64-pc-windows-gnu-unsigned.exe
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         id: upload-unsigned-artifact
         with:
           name: fishnet-x86_64-pc-windows-gnu-unsigned
@@ -143,14 +143,14 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
       - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@v2.91.8
         with:
           tool: sccache
-      - uses: actions/cache@v6
+      - uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/sccache
           key: macos-x86-64-sccache-${{ github.run_id }}
@@ -161,7 +161,7 @@ jobs:
       - run: cargo install --force cargo-auditable
       - run: cargo auditable build --release -vv
       - run: mv target/release/fishnet fishnet-x86_64-apple-darwin
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: fishnet-x86_64-apple-darwin
           path: fishnet-x86_64-apple-darwin
@@ -174,16 +174,16 @@ jobs:
       CXXFLAGS: -target arm64-apple-macos11
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: true
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@v2.91.8
         with:
           tool: sccache
-      - uses: actions/cache@v6
+      - uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/sccache
           key: macos-aarch64-sccache-${{ github.run_id }}
@@ -194,7 +194,7 @@ jobs:
       - run: cargo install --force cargo-auditable
       - run: cargo auditable build --release --target aarch64-apple-darwin -vv
       - run: mv target/aarch64-apple-darwin/release/fishnet fishnet-aarch64-apple-darwin
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: fishnet-aarch64-apple-darwin
           path: fishnet-aarch64-apple-darwin
@@ -220,7 +220,7 @@ jobs:
           wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: signed
       - run: mv signed/fishnet-x86_64-pc-windows-gnu-unsigned.exe signed/fishnet-x86_64-pc-windows-gnu.exe
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: fishnet-x86_64-pc-windows-gnu
           path: signed
@@ -237,11 +237,11 @@ jobs:
     steps:
       - run: echo ::set-output name=VERSION::${GITHUB_REF/refs\/tags\//}
         id: get_version
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           merge-multiple: true
       - run: sha256sum fishnet-*
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@v3.1.1
         with:
           name: fishnet ${{ steps.get_version.outputs.VERSION }}
           body: |
@@ -266,11 +266,11 @@ jobs:
     steps:
       - run: echo ::set-output name=VERSION::${GITHUB_REF/refs\/tags\//}
         id: get_version
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           merge-multiple: true
       - run: sha256sum fishnet-*
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-access-key-id: ${{ secrets.AWS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
