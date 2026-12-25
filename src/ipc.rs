@@ -1,6 +1,11 @@
 use std::{num::NonZeroU8, time::Duration};
 
-use shakmaty::{Color, Outcome, fen::Fen, uci::UciMove, variant::Variant};
+use shakmaty::{
+    Position as _,
+    fen::Fen,
+    uci::UciMove,
+    variant::{Variant, VariantPosition},
+};
 use tokio::{sync::oneshot, time::Instant};
 use url::Url;
 
@@ -33,12 +38,23 @@ pub struct Position {
     pub root_fen: Fen,
     pub moves: Vec<UciMove>,
 
-    pub outcome: Outcome,
+    /// Board after playing `moves` from `root_fen`.
+    pub board: VariantPosition,
 }
 
-impl Position {
-    pub fn turn(&self) -> Color {
-        self.root_fen.as_setup().turn ^ (self.moves.len() % 2 == 1)
+/// Engines do not know about all the ways a game can end, for example
+/// insufficient material, and may continue the principal variation beyond
+/// that point.
+pub fn truncate_pv_at_game_end(mut pos: VariantPosition, pv: &mut Vec<UciMove>) {
+    for (i, uci) in pv.iter().enumerate() {
+        if pos.outcome().known().is_some() {
+            pv.truncate(i);
+            return;
+        }
+        match uci.to_move(&pos) {
+            Ok(m) => pos.play_unchecked(m),
+            Err(_) => return,
+        }
     }
 }
 
@@ -122,5 +138,69 @@ impl Pull {
         oneshot::Sender<Chunk>,
     ) {
         (self.responses, self.callback)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shakmaty::CastlingMode;
+
+    use super::*;
+
+    fn truncated(variant: Variant, fen: &str, pv: &str) -> String {
+        let pos = VariantPosition::from_setup(
+            variant,
+            fen.parse::<Fen>().expect("fen").into_setup(),
+            CastlingMode::Chess960,
+        )
+        .expect("legal position");
+        let mut pv = pv
+            .split(' ')
+            .map(|m| m.parse().expect("uci"))
+            .collect::<Vec<UciMove>>();
+        truncate_pv_at_game_end(pos, &mut pv);
+        pv.iter()
+            .map(|m| m.to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn test_truncate_pv_at_game_end() {
+        // King vs king, from https://github.com/lichess-org/fishnet/issues/309.
+        assert_eq!(
+            truncated(
+                Variant::Chess,
+                "8/8/6P1/8/5p1K/R4kr1/8/8 b - - 9 48",
+                "f3f2 a3g3 f4g3 g6g7 g3g2 g7g8q g2g1q g8g1 f2g1 h4g3 g1f1 g3f3"
+            ),
+            "f3f2 a3g3 f4g3 g6g7 g3g2 g7g8q g2g1q g8g1 f2g1"
+        );
+
+        // Not over.
+        assert_eq!(
+            truncated(
+                Variant::Chess,
+                "8/8/8/8/7K/8/5pk1/8 b - - 0 1",
+                "f2f1q h4g4 f1f6"
+            ),
+            "f2f1q h4g4 f1f6"
+        );
+
+        // Checkmate.
+        assert_eq!(
+            truncated(Variant::Chess, "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1", "a1a8"),
+            "a1a8"
+        );
+
+        // Variant ending.
+        assert_eq!(
+            truncated(
+                Variant::KingOfTheHill,
+                "8/8/8/8/8/3K4/8/k7 w - - 0 1",
+                "d3d4 a1b1 d4d5"
+            ),
+            "d3d4"
+        );
     }
 }

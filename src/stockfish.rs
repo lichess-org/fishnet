@@ -1,6 +1,6 @@
 use std::{io, mem, num::NonZeroU8, path::PathBuf, process::Stdio, str::FromStr, time::Duration};
 
-use shakmaty::uci::UciMove;
+use shakmaty::{Position as _, uci::UciMove};
 use tokio::{
     io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, BufWriter, Lines},
     process::{ChildStdin, ChildStdout, Command},
@@ -10,7 +10,7 @@ use tokio::{
 use crate::{
     api::{Score, Work},
     assets::{EngineFlavor, EvalFlavor},
-    ipc::{Chunk, ChunkFailed, Matrix, Position, PositionResponse},
+    ipc::{Chunk, ChunkFailed, Matrix, Position, PositionResponse, truncate_pv_at_game_end},
     logger::{Logger, ProgressAt},
     util::NevermindExt as _,
 };
@@ -303,14 +303,14 @@ impl StockfishActor {
     ) -> io::Result<PositionResponse> {
         // The game is over. Engines would only report a depth 0 score, where
         // mate 0 is ambiguous.
-        if let Some(outcome) = position.outcome.known()
+        if let Some(outcome) = position.board.outcome().known()
             && position.work.is_analysis()
         {
             let mut scores = Matrix::new();
             scores.set(
                 NonZeroU8::MIN,
                 0,
-                Score::from_outcome(outcome, position.turn()),
+                Score::from_outcome(outcome, position.board.turn()),
             );
             return Ok(PositionResponse {
                 work: position.work,
@@ -454,10 +454,11 @@ impl StockfishActor {
                         }
                         scores.set(multipv, depth, score);
                     }
-                    if let Some(pv) = pv
+                    if let Some(mut pv) = pv
                         && let Some(depth) = depth
                         && ((!lowerbound && !upperbound) || multipv.get() > 1)
                     {
+                        truncate_pv_at_game_end(position.board.clone(), &mut pv);
                         pvs.set(multipv, depth, pv);
                     }
                 }

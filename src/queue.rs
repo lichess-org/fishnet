@@ -585,19 +585,19 @@ impl IncomingBatch {
 
         let root_fen = Fen::from_position(&root_pos, EnPassantMode::Legal);
 
-        // Also collect outcomes of all positions, including the root.
-        let (body_moves, outcomes) = {
+        // Also collect the boards of all positions, including the root.
+        let (body_moves, boards) = {
             let mut moves = Vec::with_capacity(body.moves.len());
-            let mut outcomes = Vec::with_capacity(body.moves.len() + 1);
+            let mut boards = Vec::with_capacity(body.moves.len() + 1);
             let mut pos = root_pos;
-            outcomes.push(pos.outcome());
+            boards.push(pos.clone());
             for uci in body.moves {
                 let m = uci.to_move(&pos)?;
                 moves.push(m.to_uci(CastlingMode::Chess960));
                 pos.play_unchecked(m);
-                outcomes.push(pos.outcome());
+                boards.push(pos.clone());
             }
-            (moves, outcomes)
+            (moves, boards)
         };
 
         let num_positions = if body.work.is_analysis() {
@@ -626,7 +626,7 @@ impl IncomingBatch {
                             position_index: Some(PositionIndex(0)),
                             root_fen,
                             moves: body_moves,
-                            outcome: outcomes[outcomes.len() - 1],
+                            board: boards[boards.len() - 1].clone(),
                         }],
                     }]
                 }
@@ -646,7 +646,7 @@ impl IncomingBatch {
                         position_index: Some(PositionIndex(0)),
                         root_fen: root_fen.clone(),
                         moves: moves.clone(),
-                        outcome: outcomes[0],
+                        board: boards[0].clone(),
                     });
                     for (i, m) in body_moves.into_iter().enumerate() {
                         let position_index = PositionIndex(i + 1);
@@ -661,7 +661,7 @@ impl IncomingBatch {
                             position_index: Some(position_index),
                             root_fen: root_fen.clone(),
                             moves: moves.clone(),
-                            outcome: outcomes[i + 1],
+                            board: boards[i + 1].clone(),
                         });
                     }
 
