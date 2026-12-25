@@ -8,7 +8,7 @@ license = "GPL-3.0+"
 authors = ["Niklas Fiekas <niklas.fiekas@backscattering.de>"]
 categories = ["command-line-utilities", "games"]
 keywords = ["chess", "lichess"]
-rust-version = "1.95"
+rust-version = "1.97"
 edition = "2024"
 exclude = [
     "Stockfish/**/*.o",
@@ -36,7 +36,7 @@ rustls = { version = "0.23", features = ["ring", "tls12", "logging"], default-fe
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_with = "3"
-shakmaty = { version = "0.30", features = ["serde", "variant"] }
+shakmaty = { version = "0.31", features = ["serde", "variant"] }
 shell-escape = "0.1"
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time", "signal", "process", "io-util"], default-features = false }
@@ -45,7 +45,7 @@ url = "2"
 serde_repr = "0.1"
 webpki-roots = "1"
 ar = "0.9"
-quick-xml = { version = "0.42", features = ["serialize"] }
+quick-xml = { version = "0.43", features = ["serialize"] }
 semver = "1"
 futures-util = "0.3"
 self-replace = "1"
@@ -58,7 +58,7 @@ raw-cpuid = "11"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32", "Win32_System", "Win32_System_Threading"] }
+windows = { version = "0.101", features = ["Win32", "Win32_System", "Win32_System_Threading"] }
 
 [build-dependencies]
 glob = "0.3"
