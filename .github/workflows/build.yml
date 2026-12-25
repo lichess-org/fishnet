@@ -47,14 +47,7 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
-          cache-from: type=gha,scope=linux-${{ matrix.arch }}
-          cache-to: type=gha,scope=linux-${{ matrix.arch }},mode=max,ignore-error=true
           load: true
-      - run: docker cp "$(docker create ${{ steps.docker_build.outputs.imageid }}):/fishnet" fishnet-${{ matrix.arch }}-unknown-linux-musl
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: fishnet-${{ matrix.arch }}-unknown-linux-musl
-          path: fishnet-${{ matrix.arch }}-unknown-linux-musl
       - uses: docker/login-action@v4.8.0
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
@@ -77,6 +70,13 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,push-by-digest=true,name-canonical=true,push=true
         if: github.event_name == 'push'
+      # Only write to the workspace after pushing. It is the build context, so
+      # changes would invalidate the layer cache and trigger a full rebuild.
+      - run: docker cp "$(docker create ${{ steps.docker_build.outputs.imageid }}):/fishnet" fishnet-${{ matrix.arch }}-unknown-linux-musl
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fishnet-${{ matrix.arch }}-unknown-linux-musl
+          path: fishnet-${{ matrix.arch }}-unknown-linux-musl
       - run: echo "${{ steps.docker_push.outputs.digest }}" > docker-digest-${{ matrix.arch }}
         if: github.event_name == 'push'
       - uses: actions/upload-artifact@v7.0.2
@@ -157,7 +157,7 @@ jobs:
           key: sccache-windows-x86-64-${{ github.run_id }}
           restore-keys: |
             sccache-windows-x86-64
-      - run: SCCACHE_CACHE_SIZE=250M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
+      - run: SCCACHE_CACHE_SIZE=500M SCCACHE_DIR="$(cygpath -m '${{ runner.temp }}')/sccache" sccache --start-server
       - run: sccache --show-stats
       - uses: actions/checkout@v7.0.1
         with:
@@ -197,7 +197,7 @@ jobs:
           key: macos-x86-64-sccache-${{ github.run_id }}
           restore-keys: |
             macos-x86-64-sccache
-      - run: SCCACHE_CACHE_SIZE=250M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
+      - run: SCCACHE_CACHE_SIZE=500M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
       - run: sccache --show-stats
       - run: cargo install --force cargo-auditable
       - run: cargo auditable build --release -vv
@@ -230,7 +230,7 @@ jobs:
           key: macos-aarch64-sccache-${{ github.run_id }}
           restore-keys: |
             macos-aarch64-sccache
-      - run: SCCACHE_CACHE_SIZE=250M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
+      - run: SCCACHE_CACHE_SIZE=500M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
       - run: sccache --show-stats
       - run: cargo install --force cargo-auditable
       - run: cargo auditable build --release --target aarch64-apple-darwin -vv

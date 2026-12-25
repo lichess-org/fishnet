@@ -1,7 +1,7 @@
 FROM docker.io/niklasf/fishnet-builder:13.0.0 AS builder
 ENV RUSTC_WRAPPER=/usr/bin/sccache
 ENV SCCACHE_DIR=/sccache
-ENV SCCACHE_CACHE_SIZE=250M
+ENV SCCACHE_CACHE_SIZE=500M
 WORKDIR /fishnet
 COPY . .
 RUN --mount=type=cache,target=/sccache sccache --show-stats && cargo auditable build --release -vv && sccache --show-stats
