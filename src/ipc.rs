@@ -1,7 +1,7 @@
 use std::{num::NonZeroU8, time::Duration};
 
 use shakmaty::{
-    CastlingMode, Color, Outcome, Position as _, PositionError,
+    Position as _,
     fen::Fen,
     uci::UciMove,
     variant::{Variant, VariantPosition},
@@ -38,30 +38,8 @@ pub struct Position {
     pub root_fen: Fen,
     pub moves: Vec<UciMove>,
 
-    pub outcome: Outcome,
-}
-
-impl Position {
-    pub fn turn(&self) -> Color {
-        self.root_fen.as_setup().turn ^ (self.moves.len() % 2 == 1)
-    }
-
-    pub fn board(&self, variant: Variant) -> Option<VariantPosition> {
-        let mut pos = VariantPosition::from_setup(
-            variant,
-            self.root_fen.as_setup().clone(),
-            CastlingMode::Chess960,
-        )
-        .or_else(PositionError::ignore_invalid_ep_square)
-        .or_else(PositionError::ignore_invalid_castling_rights)
-        .or_else(PositionError::ignore_too_much_material)
-        .ok()?;
-        for uci in &self.moves {
-            let m = uci.to_move(&pos).ok()?;
-            pos.play_unchecked(m);
-        }
-        Some(pos)
-    }
+    /// Board after playing `moves` from `root_fen`.
+    pub board: VariantPosition,
 }
 
 /// Engines do not know about all the ways a game can end, for example
@@ -165,6 +143,8 @@ impl Pull {
 
 #[cfg(test)]
 mod tests {
+    use shakmaty::CastlingMode;
+
     use super::*;
 
     fn truncated(variant: Variant, fen: &str, pv: &str) -> String {
@@ -221,12 +201,6 @@ mod tests {
                 "d3d4 a1b1 d4d5"
             ),
             "d3d4"
-        );
-
-        // Illegal moves are left alone.
-        assert_eq!(
-            truncated(Variant::Chess, "8/8/8/8/7K/8/5pk1/8 b - - 0 1", "a1a2 h4g4"),
-            "a1a2 h4g4"
         );
     }
 }

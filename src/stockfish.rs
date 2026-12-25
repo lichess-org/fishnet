@@ -1,6 +1,6 @@
 use std::{io, mem, num::NonZeroU8, path::PathBuf, process::Stdio, str::FromStr, time::Duration};
 
-use shakmaty::{uci::UciMove, variant::Variant};
+use shakmaty::{Position as _, uci::UciMove};
 use tokio::{
     io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, BufWriter, Lines},
     process::{ChildStdin, ChildStdout, Command},
@@ -287,14 +287,8 @@ impl StockfishActor {
         let mut responses = Vec::with_capacity(chunk.positions.len());
         for position in chunk.positions {
             responses.push(
-                self.go(
-                    stdout,
-                    stdin,
-                    chunk.flavor.eval_flavor(),
-                    chunk.variant,
-                    position,
-                )
-                .await?,
+                self.go(stdout, stdin, chunk.flavor.eval_flavor(), position)
+                    .await?,
             );
         }
         Ok(responses)
@@ -305,19 +299,18 @@ impl StockfishActor {
         stdout: &mut Stdout,
         stdin: &mut Stdin,
         eval_flavor: EvalFlavor,
-        variant: Variant,
         position: Position,
     ) -> io::Result<PositionResponse> {
         // The game is over. Engines would only report a depth 0 score, where
         // mate 0 is ambiguous.
-        if let Some(outcome) = position.outcome.known()
+        if let Some(outcome) = position.board.outcome().known()
             && position.work.is_analysis()
         {
             let mut scores = Matrix::new();
             scores.set(
                 NonZeroU8::MIN,
                 0,
-                Score::from_outcome(outcome, position.turn()),
+                Score::from_outcome(outcome, position.board.turn()),
             );
             return Ok(PositionResponse {
                 work: position.work,
@@ -391,7 +384,6 @@ impl StockfishActor {
         stdin.flush().await?;
 
         // Process response.
-        let board = position.board(variant);
         let mut scores = Matrix::new();
         let mut pvs = Matrix::new();
         let mut latest_depth = 0;
@@ -466,9 +458,7 @@ impl StockfishActor {
                         && let Some(depth) = depth
                         && ((!lowerbound && !upperbound) || multipv.get() > 1)
                     {
-                        if let Some(board) = &board {
-                            truncate_pv_at_game_end(board.clone(), &mut pv);
-                        }
+                        truncate_pv_at_game_end(position.board.clone(), &mut pv);
                         pvs.set(multipv, depth, pv);
                     }
                 }
