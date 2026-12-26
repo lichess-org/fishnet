@@ -131,7 +131,7 @@ jobs:
           subject-name: docker.io/${{ vars.DOCKERHUB_USERNAME }}/fishnet
           subject-digest: ${{ steps.docker_push.outputs.digest }}
         if: startsWith(github.ref, 'refs/tags/v')
-  windows-x86-64:
+  windows-x86_64:
     runs-on: windows-2022
     permissions:
       contents: read
@@ -177,11 +177,22 @@ jobs:
           name: fishnet-x86_64-pc-windows-gnu-unsigned
           path: fishnet-x86_64-pc-windows-gnu-unsigned.exe
       - run: sccache --stop-server
-  macos-x86-64:
-    runs-on: macos-15-intel
+  macos:
+    name: macos-${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: macos-15-intel
+            cxxflags: ''
+          - arch: aarch64
+            runner: macos-15
+            cxxflags: -target arm64-apple-macos11
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     env:
+      CXXFLAGS: ${{ matrix.cxxflags }}
       RUSTC_WRAPPER: sccache
     steps:
       - uses: actions/checkout@v7.0.1
@@ -194,60 +205,27 @@ jobs:
       - uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/sccache
-          key: macos-x86-64-sccache-${{ github.run_id }}
+          key: macos-${{ matrix.arch }}-sccache-${{ github.run_id }}
           restore-keys: |
-            macos-x86-64-sccache
+            macos-${{ matrix.arch }}-sccache
       - run: SCCACHE_CACHE_SIZE=500M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
       - run: sccache --show-stats
       - run: cargo install --force cargo-auditable
-      - run: cargo auditable build --release -vv
-      - run: mv target/release/fishnet fishnet-x86_64-apple-darwin
+      - run: cargo auditable build --release --target ${{ matrix.arch }}-apple-darwin -vv
+      - run: mv target/${{ matrix.arch }}-apple-darwin/release/fishnet fishnet-${{ matrix.arch }}-apple-darwin
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: fishnet-x86_64-apple-darwin
-          path: fishnet-x86_64-apple-darwin
+          name: fishnet-${{ matrix.arch }}-apple-darwin
+          path: fishnet-${{ matrix.arch }}-apple-darwin
       - run: sccache --stop-server
-  macos-aarch64:
-    runs-on: macos-15
-    permissions:
-      contents: read
-    env:
-      CXXFLAGS: -target arm64-apple-macos11
-      RUSTC_WRAPPER: sccache
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          submodules: true
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-      - uses: taiki-e/install-action@v2.91.8
-        with:
-          tool: sccache
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/sccache
-          key: macos-aarch64-sccache-${{ github.run_id }}
-          restore-keys: |
-            macos-aarch64-sccache
-      - run: SCCACHE_CACHE_SIZE=500M SCCACHE_DIR=${{ runner.temp }}/sccache sccache --start-server
-      - run: sccache --show-stats
-      - run: cargo install --force cargo-auditable
-      - run: cargo auditable build --release --target aarch64-apple-darwin -vv
-      - run: mv target/aarch64-apple-darwin/release/fishnet fishnet-aarch64-apple-darwin
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: fishnet-aarch64-apple-darwin
-          path: fishnet-aarch64-apple-darwin
-      - run: sccache --stop-server
-  windows-x86-64_signed:
+  windows-x86_64_signed:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     environment:
       name: ${{ startsWith(github.ref, 'refs/tags/v') && 'signpath_release' || 'signpath_test' }}
     needs:
-      - windows-x86-64
+      - windows-x86_64
     if: github.event_name == 'push'
     steps:
       - uses: signpath/github-action-submit-signing-request@v2
@@ -256,7 +234,7 @@ jobs:
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: 'fishnet'
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          github-artifact-id: ${{ needs.windows-x86-64.outputs.artifact-id }}
+          github-artifact-id: ${{ needs.windows-x86_64.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: signed
@@ -276,9 +254,8 @@ jobs:
     needs:
       - linux
       - docker
-      - windows-x86-64_signed
-      - macos-x86-64
-      - macos-aarch64
+      - windows-x86_64_signed
+      - macos
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/download-artifact@v8.0.2
